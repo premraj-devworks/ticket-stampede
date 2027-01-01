@@ -1,15 +1,44 @@
 services:
   postgres:
     image: postgres:16
-    container_name: ticket-stampede-postgres
     environment:
       POSTGRES_DB: ticket_stampede
       POSTGRES_USER: ticket_user
-      POSTGRES_PASSWORD: ticket_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ticket_password}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ticket_user -d ticket_stampede"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  seller:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg://ticket_user:${POSTGRES_PASSWORD:-ticket_password}@postgres:5432/ticket_stampede
+      JWT_SECRET: ${JWT_SECRET:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      RESERVATION_SECONDS: ${RESERVATION_SECONDS:-300}
+      SEED_DEMO: ${SEED_DEMO:-true}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      seller:
+        condition: service_healthy
 volumes:
   postgres_data:
